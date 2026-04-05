@@ -1,0 +1,26 @@
+# SAM build artifacts (can be hundreds of MB — never commit)
+.aws-sam/
+
+# Node.js
+node_modules/
+
+# Environment and secrets
+.env
+.env.*
+
+# AWS credentials
+*.pem
+credentials
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Test output
+coverage/

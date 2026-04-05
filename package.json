@@ -1,0 +1,19 @@
+{
+  "name": "serverless-pdf-converter",
+  "version": "1.0.0",
+  "description": "AWS Lambda HTML-to-PDF converter using Puppeteer and Chromium",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "sam build",
+    "deploy": "aws-vault exec dentaris --no-session -- sam deploy",
+    "deploy:guided": "aws-vault exec dentaris --no-session -- sam deploy --guided",
+    "logs": "aws-vault exec dentaris --no-session -- sam logs -n PdfConverterFunction --tail"
+  },
+  "dependencies": {
+    "@sparticuz/chromium": "143.0.4",
+    "puppeteer-core": "24.34.0"
+  }
+}

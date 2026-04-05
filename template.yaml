@@ -1,0 +1,83 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  serverless-pdf-converter
+  Converts HTML to PDF via a POST /convert HTTP API endpoint.
+
+Parameters:
+  ApiToken:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: >
+      Bearer token required in the Authorization header to call /convert.
+      Leave empty to disable authentication (not recommended for production).
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Architectures:
+      - x86_64
+    Environment:
+      Variables:
+        NODE_ENV: production
+
+Resources:
+
+  PdfConverterApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: $default
+      # Throttle at the API level to cap costs and prevent abuse.
+      # 5 req/s steady-state, burst up to 10 — appropriate for a PDF converter.
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 10
+        ThrottlingRateLimit: 5
+      CorsConfiguration:
+        AllowOrigins:
+          - "*"
+        AllowMethods:
+          - POST
+          - OPTIONS
+        AllowHeaders:
+          - Content-Type
+          - Accept
+          - Authorization
+
+  PdfConverterFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-converter"
+      Handler: src/handler.handler
+      CodeUri: ./
+      MemorySize: 1024
+      Timeout: 30
+      EphemeralStorage:
+        Size: 512
+      # Cap concurrent executions to limit blast radius if the token leaks or is brute-forced.
+      # 5 concurrent PDFs is generous for light usage; each invocation uses 1024MB.
+      ReservedConcurrentExecutions: 5
+      Policies:
+        - AWSLambdaBasicExecutionRole
+      Environment:
+        Variables:
+          API_TOKEN: !Ref ApiToken
+      Events:
+        ConvertEndpoint:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref PdfConverterApi
+            Path: /convert
+            Method: POST
+            PayloadFormatVersion: "2.0"
+
+Outputs:
+  ApiEndpoint:
+    Description: "HTTP API endpoint URL"
+    Value: !Sub "https://${PdfConverterApi}.execute-api.${AWS::Region}.amazonaws.com/convert"
+  FunctionArn:
+    Description: "Lambda function ARN"
+    Value: !GetAtt PdfConverterFunction.Arn
+  FunctionName:
+    Description: "Lambda function name (for sam logs)"
+    Value: !Ref PdfConverterFunction

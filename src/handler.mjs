@@ -40,7 +40,19 @@ function parseAndValidate(event) {
     throw err;
   }
 
-  return { html: parsed.html };
+  let filename = "document.pdf";
+  if (parsed.filename != null) {
+    if (typeof parsed.filename !== "string" || !parsed.filename.trim()) {
+      const err = new Error('"filename" must be a non-empty string');
+      err.statusCode = 400;
+      throw err;
+    }
+    // Strip path separators and ensure .pdf extension
+    const base = parsed.filename.trim().replace(/[/\\]/g, "");
+    filename = base.endsWith(".pdf") ? base : `${base}.pdf`;
+  }
+
+  return { html: parsed.html, filename };
 }
 
 /**
@@ -134,9 +146,9 @@ export const handler = async (event) => {
     };
   }
 
-  let html;
+  let html, filename;
   try {
-    ({ html } = parseAndValidate(event));
+    ({ html, filename } = parseAndValidate(event));
   } catch (err) {
     console.error("Validation error:", err.message);
     return {
@@ -158,7 +170,7 @@ export const handler = async (event) => {
       statusCode: 200,
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": 'attachment; filename="document.pdf"',
+        "Content-Disposition": `attachment; filename="${filename}"`,
         "Content-Length": String(pdfBuffer.length),
       },
       // API Gateway HTTP API decodes this base64 body before sending to the client

@@ -122,6 +122,13 @@ appropriate for private/internal deployments.
 
 ## Usage
 
+### Request body
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `html` | string | Yes | HTML content to convert. Max 5MB. Inline all assets — no external URLs. |
+| `filename` | string | No | Output filename. `.pdf` is appended automatically if omitted. Defaults to `document.pdf`. |
+
 ### Convert HTML to PDF
 
 ```bash
@@ -130,6 +137,16 @@ curl -X POST https://{id}.execute-api.us-east-1.amazonaws.com/convert \
   -H "Authorization: Bearer <your-token>" \
   -d '{"html": "<html><body><h1>Hello</h1><p>World</p></body></html>"}' \
   --output document.pdf
+```
+
+### With a custom filename
+
+```bash
+curl -X POST https://{id}.execute-api.us-east-1.amazonaws.com/convert \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <your-token>" \
+  -d '{"html": "<html><body><h1>Invoice</h1></body></html>", "filename": "invoice-2026-04"}' \
+  --output invoice-2026-04.pdf
 ```
 
 ### From a local HTML file
@@ -145,13 +162,13 @@ curl -X POST https://{id}.execute-api.us-east-1.amazonaws.com/convert \
 
 ### Response codes
 
-| Status | Meaning                                   |
-|--------|-------------------------------------------|
-| `200`  | PDF returned as `application/pdf` binary  |
-| `400`  | Invalid JSON or missing `html` field      |
-| `401`  | Missing or invalid `Authorization` token  |
-| `413`  | HTML payload exceeds 5MB                  |
-| `500`  | Chromium/Puppeteer internal error         |
+| Status | Meaning                                          |
+|--------|--------------------------------------------------|
+| `200`  | PDF returned as `application/pdf` binary         |
+| `400`  | Invalid JSON, missing `html`, or invalid `filename` |
+| `401`  | Missing or invalid `Authorization` token         |
+| `413`  | HTML payload exceeds 5MB                         |
+| `500`  | Chromium/Puppeteer internal error                |
 
 > **Note:** External resources (CDN fonts, stylesheets, images) will fail to load — Lambda has no
 > outbound internet access by default. Inline all CSS and assets into the HTML payload.

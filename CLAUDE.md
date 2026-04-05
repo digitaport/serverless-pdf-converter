@@ -16,16 +16,19 @@ Serverless HTML-to-PDF conversion service on AWS.
 
 ```
 Client
-  → POST /convert  { html: string }  Authorization: Bearer <token>
+  → POST /convert  { html: string, filename?: string }  Authorization: Bearer <token>
   → API Gateway HTTP API (payload format v2.0, StageName: $default)
-  → Lambda (Node.js 22, 1024MB, 30s timeout)
+      throttle: 5 req/s steady, burst 10
+  → Lambda (Node.js 22, 1024MB, 30s timeout, max 5 concurrent)
       → checkAuthorization()  [validates Bearer token from API_TOKEN env var]
+      → parseAndValidate()    [extracts html + optional filename, sanitises both]
       → chromium.executablePath()  [decompresses chromium.br to /tmp on cold start]
       → puppeteer.launch({ args: chromium.args, headless: chromium.headless })
       → page.setContent(html, { waitUntil: "networkidle0" })
-      → page.pdf({ format: "A4", printBackground: true })
+      → Buffer.from(await page.pdf({ format: "A4", printBackground: true }))
       → browser.close()  [always, in finally block]
-  → { statusCode: 200, body: base64PDF, isBase64Encoded: true }
+  → { statusCode: 200, body: base64PDF, isBase64Encoded: true,
+      Content-Disposition: attachment; filename="<filename>" }
   → Client receives application/pdf binary
 ```
 
@@ -35,10 +38,22 @@ Client
 
 | File | Purpose |
 |------|---------|
-| [src/handler.mjs](src/handler.mjs) | Lambda handler: input validation, PDF generation |
-| [template.yaml](template.yaml) | SAM IaC: HTTP API, Lambda, IAM |
+| [src/handler.mjs](src/handler.mjs) | Lambda handler: auth, input validation, PDF generation |
+| [template.yaml](template.yaml) | SAM IaC: HTTP API, Lambda, IAM, throttling |
 | [samconfig.toml](samconfig.toml) | SAM deployment configuration |
 | [package.json](package.json) | Dependencies and npm scripts |
+| [.github/workflows/ci.yml](.github/workflows/ci.yml) | CI: npm audit + SAM template validation |
+| [.github/dependabot.yml](.github/dependabot.yml) | Automated dependency security updates |
+| [SECURITY.md](SECURITY.md) | Vulnerability reporting policy |
+
+---
+
+## Request Body
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `html` | string | Yes | HTML content to convert. Max 5MB. Inline all assets. |
+| `filename` | string | No | Output filename. `.pdf` appended if omitted. Defaults to `document.pdf`. |
 
 ---
 
@@ -72,6 +87,12 @@ Waits until no network requests for 500ms. For self-contained HTML this resolves
 **Important:** external resources (CDN fonts, stylesheets, images) will fail to load — Lambda
 has no outbound internet by default. Always inline all CSS and assets in the HTML payload.
 
+### `Buffer.from(await page.pdf(...))` — not `await page.pdf(...)` directly
+`puppeteer-core` v22+ returns `Uint8Array` from `page.pdf()`, not a `Buffer`. Calling
+`.toString("base64")` on a `Uint8Array` produces `"37,80,68,..."` (comma-separated integers),
+not valid base64 — API Gateway then rejects the response with a 500. Wrapping in `Buffer.from()`
+converts it correctly before base64 encoding.
+
 ### HTTP API over REST API
 - HTTP API: ~$1.00/million requests
 - REST API: ~$3.50/million requests
@@ -98,6 +119,21 @@ The token is passed as a CloudFormation parameter (`NoEcho: true`) so it never a
 plaintext in the console or template. It must be supplied at every `sam deploy` via
 `--parameter-overrides ApiToken=<value>`.
 
+### `Auth: Authorizer: NONE` is NOT used on the HttpApi event
+SAM prompts `"PdfConverterFunction has no authentication. Is this okay?"` during `--guided`
+deploy because no AWS-native authorizer (Cognito, IAM) is configured. Answer `y` — auth is
+handled in-function. Setting `Authorizer: NONE` on the event is only valid when a
+`DefaultAuthorizer` is set on the API; without one, SAM rejects the template with a deploy error.
+
+### API Gateway throttling + Lambda reserved concurrency
+`DefaultRouteSettings` limits the API to 5 req/s (burst 10). `ReservedConcurrentExecutions: 5`
+caps Lambda concurrency independently. Together they bound cost and blast radius if the token
+is leaked or brute-forced — even at maximum throughput, billing is capped.
+
+### `filename` sanitisation in `parseAndValidate()`
+Path separators (`/`, `\`) are stripped to prevent `Content-Disposition` header injection via
+values like `"../../../etc/passwd"`. `.pdf` is appended automatically if missing.
+
 ---
 
 ## Cold Start Behaviour
@@ -119,6 +155,9 @@ On first invocation Lambda must:
 | Lambda timeout | 30s | PDF generation for 2–5 pages typically 3–10s |
 | Lambda memory | 1024MB | Minimum for Chromium; increase to 1536MB for large docs |
 | Lambda /tmp | 512MB | Chromium binary uses ~130MB; 512MB is comfortable |
+| Lambda concurrency | 5 | Reserved; requests beyond this get throttled by Lambda |
+| API throttle (rate) | 5 req/s | Configured in `DefaultRouteSettings` |
+| API throttle (burst) | 10 | Short spike allowance |
 | Request payload | 10MB | API Gateway HTTP API limit |
 | Response payload | 6MB | Lambda response limit; ~4MB PDF → ~5.3MB base64 — fits for 2–5 pages |
 | HTML input guard | 5MB | Enforced in handler `parseAndValidate()` |
@@ -142,10 +181,13 @@ On first invocation Lambda must:
 5. **`executablePath` must be awaited.** It is async — it decompresses `chromium.br` to `/tmp` on
    first call. Omitting `await` passes a `Promise` object as the path, causing an ENOENT error.
 
-6. **`sam build` must run before `sam deploy`.** SAM separates these steps explicitly.
+6. **`page.pdf()` returns `Uint8Array`, not `Buffer`.** Always wrap with `Buffer.from()` before
+   calling `.toString("base64")`. Without this, API Gateway returns 500 with no Lambda error log.
+
+7. **`sam build` must run before `sam deploy`.** SAM separates these steps explicitly.
    `sam build` outputs to `.aws-sam/build/`; `sam deploy` packages from that directory.
 
-7. **`.aws-sam/` must not be committed.** It contains the full Chromium binary (~150MB unzipped).
+8. **`.aws-sam/` must not be committed.** It contains the full Chromium binary (~150MB unzipped).
    It is listed in `.gitignore`.
 
 ---
@@ -153,10 +195,21 @@ On first invocation Lambda must:
 ## Deployment Workflow
 
 ```bash
-nvm use                                                                      # Node 22
-npm install                                                                  # install deps
-sam build                                                                    # build package
-aws-vault exec <profile> --no-session -- sam deploy --guided                 # first time
-aws-vault exec <profile> --no-session -- sam deploy                          # subsequent
+nvm use                                                   # Node 22
+npm install                                               # install deps
+sam build                                                 # build package
+
+# First deploy — prompts for ApiToken and other params
+aws-vault exec <profile> --no-session -- sam deploy --guided
+
+# Subsequent deploys
+aws-vault exec <profile> --no-session -- sam deploy \
+  --parameter-overrides ApiToken=<your-token>
+
+# Tail logs
 aws-vault exec <profile> --no-session -- sam logs -n PdfConverterFunction --tail
+
+# Or via npm scripts (wrap with your credential tool)
+aws-vault exec <profile> --no-session -- npm run deploy
+aws-vault exec <profile> --no-session -- npm run logs
 ```

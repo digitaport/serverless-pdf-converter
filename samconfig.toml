@@ -2,15 +2,17 @@ version = 0.1
 
 [default.global.parameters]
 stack_name = "serverless-pdf-converter"
+region = "us-east-1"
 
 [default.build.parameters]
 cached   = true
 parallel = true
 
 [default.deploy.parameters]
-stack_name          = "serverless-pdf-converter"
 region              = "us-east-1"
 confirm_changeset   = true
 capabilities        = "CAPABILITY_IAM"
 resolve_s3          = true
-disable_rollback    = false
+disable_rollback    = true
+s3_prefix = "serverless-pdf-converter"
+image_repositories = []

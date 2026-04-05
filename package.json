@@ -8,9 +8,9 @@
   },
   "scripts": {
     "build": "sam build",
-    "deploy": "aws-vault exec dentaris --no-session -- sam deploy",
-    "deploy:guided": "aws-vault exec dentaris --no-session -- sam deploy --guided",
-    "logs": "aws-vault exec dentaris --no-session -- sam logs -n PdfConverterFunction --tail"
+    "deploy": "sam deploy",
+    "deploy:guided": "sam deploy --guided",
+    "logs": "sam logs -n PdfConverterFunction --tail"
   },
   "dependencies": {
     "@sparticuz/chromium": "143.0.4",

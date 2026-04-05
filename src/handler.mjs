@@ -66,16 +66,20 @@ async function convertHtmlToPdf(html) {
     // networkidle0: wait until no network requests for 500ms (fast for self-contained HTML)
     await page.setContent(html, { waitUntil: "networkidle0" });
 
-    const pdfBuffer = await page.pdf({
-      format: "A4",
-      printBackground: true,
-      margin: {
-        top: "20mm",
-        bottom: "20mm",
-        left: "15mm",
-        right: "15mm",
-      },
-    });
+    // page.pdf() returns Uint8Array in puppeteer-core v22+, not a Buffer.
+    // Buffer.from() is required — Uint8Array.toString("base64") returns "37,80,68,..." not base64.
+    const pdfBuffer = Buffer.from(
+      await page.pdf({
+        format: "A4",
+        printBackground: true,
+        margin: {
+          top: "20mm",
+          bottom: "20mm",
+          left: "15mm",
+          right: "15mm",
+        },
+      })
+    );
 
     return pdfBuffer;
   } finally {

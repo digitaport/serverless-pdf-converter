@@ -14,9 +14,25 @@ AWS Lambda function that converts HTML to PDF. Accepts a POST request with an HT
    nvm use
    ```
 
-2. **AWS SAM CLI**:
+2. **AWS SAM CLI** — choose the method for your OS:
+
+   **macOS** (Homebrew):
    ```bash
    brew install aws-sam-cli
+   ```
+
+   **Linux** (official installer):
+   ```bash
+   curl -Lo sam.zip https://github.com/aws/aws-sam-cli/releases/latest/download/aws-sam-cli-linux-x86_64.zip
+   unzip sam.zip -d sam-install
+   sudo ./sam-install/install
+   rm -rf sam.zip sam-install
+   ```
+
+   **Windows** — download and run the [MSI installer](https://github.com/aws/aws-sam-cli/releases/latest/download/AWS_SAM_CLI_64_PY3.msi).
+
+   Verify the installation:
+   ```bash
    sam --version
    ```
 
@@ -68,6 +84,10 @@ aws-vault exec <profile> --no-session -- sam deploy --guided
 SAM will prompt for stack name, region, and the `ApiToken` parameter. Accept the other defaults
 from `samconfig.toml`. SAM will create a managed S3 bucket for the deployment artifact (required
 because the package exceeds 50MB).
+
+> **`PdfConverterFunction has no authentication. Is this okay? [y/N]`**
+> Answer `y`. SAM is checking for an AWS-native authorizer (Cognito, IAM). Authentication is
+> handled inside the function via the Bearer token check — this is intentional.
 
 ### Subsequent deployments
 

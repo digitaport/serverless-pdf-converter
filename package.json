@@ -13,7 +13,7 @@
     "logs": "sam logs -n PdfConverterFunction --tail"
   },
   "dependencies": {
-    "@sparticuz/chromium": "143.0.4",
-    "puppeteer-core": "24.34.0"
+    "@sparticuz/chromium": "147.0.0",
+    "puppeteer-core": "24.40.0"
   }
 }
